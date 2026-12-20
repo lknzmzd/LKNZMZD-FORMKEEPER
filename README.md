@@ -1,10 +1,19 @@
 # LKNZMZD FormKeeper
 
-**04 • Chrome extension • v1.0.0**
+**04 • Chrome extension • v1.1.0**
 
 FormKeeper saves unfinished form text on sites you choose. It runs locally in the browser, with no account, backend or telemetry. It never submits your form.
 
+## New in 1.1.0
+
+- Restore only the fields you select. Review each value and its expiry in **Draft details**.
+- Delete individual fields, a whole draft or all drafts from a single site.
+- If a draft changes in another tab or a field expires while you are reviewing it, reopen the draft to see the latest values. The previous selection cannot act on the changed draft.
+- Updated filtering recognizes more sensitive labels in Azerbaijani, Turkish, German and Russian. This version uses the same Chrome permissions and encrypted database format as 1.0.0.
+
 ## Install the built extension
+
+Open the latest successful [Check FormKeeper run](https://github.com/lknzmzd/LKNZMZD-FORMKEEPER/actions/workflows/check.yml?query=branch%3Amain) for `main`. Download and extract **formkeeper-build**. It contains the Chrome ZIP, a standalone demo and SHA-256 checksums. You can also build from source below.
 
 1. Extract the Chrome ZIP into a folder you plan to keep. The folder should contain `manifest.json`.
 2. Open `chrome://extensions` in desktop Chrome 120 or later. Enable **Developer mode**.
@@ -12,11 +21,16 @@ FormKeeper saves unfinished form text on sites you choose. It runs locally in th
 4. Open a trusted HTTPS form, click FormKeeper and choose **Enable for this site**. Approve access to that host. Start typing after enabling it.
 5. Check the popup for the saved field count. After refreshing or reopening the same page, confirm the account, then click **Restore draft**. Only matching empty fields are filled.
 
+**Updating an unpacked copy** — Keep the same Chrome profile and extension directory. Replace the extension files in that directory, click **Reload** in `chrome://extensions` and refresh the form page. Copy important work before updating. Uninstalling the extension can erase its local drafts.
+
 The standalone demo uses fictional drafts in memory. Open the HTML directly, restore the sample, edit it and try **Simulate refresh**. Reloading the demo file resets the simulation.
 
 ## Managing drafts
 
-- Click a row to inspect saved text, copy a field or delete the draft. **View all** searches by website. If the original link has changed or a redesigned form no longer matches, copy individual fields from this view.
+- Open a row to inspect saved text. **View all** searches by website. **Copy** works even if a redesigned form no longer matches.
+- To recover part of a draft, click **Clear selection**, check the fields you want and click **Restore selected**. The home button **Restore draft** still tries all saved fields on the current page. Existing form text stays in place.
+- Use **Delete selected** to discard saved fields after confirmation. **Delete draft** removes the entire saved page. If a site has multiple drafts, you can delete them together from the bottom of its draft details. The site includes the exact scheme, hostname and port.
+- Deletion leaves live form values and autosave settings alone. Further edits may save new drafts. Turn off autosave for the site first if you want to stop future captures.
 - Use the **Autosave** switch to stop saving on the current site. Existing drafts remain available until they expire or you delete them.
 - Open **Settings** to choose 1, 7 or 30 days, remove a site, or delete all drafts. The default is 7 days after each field's last edit. An exclamation mark on the toolbar icon indicates a storage error.
 - Regular, uncanceled form submissions and resets remove that form's entries. Sites that intercept submission, use custom buttons, or do not dispatch a form event may leave a draft. Delete it manually if needed.
@@ -40,7 +54,7 @@ npm ci
 npm run build
 ```
 
-Load the generated `dist` directory in Chrome. The build also writes the Chrome ZIP and the self-contained demo to `release`. Run `npm run dev` for the local demo. The icon source is in `art/mark.svg` and the four packaged PNG sizes are checked in.
+Load the generated `dist` directory in Chrome. The build verifies the ZIP contents and writes the Chrome ZIP, self-contained demo and `SHA256SUMS.txt` to `release`. On Linux, run `cd release && sha256sum --check SHA256SUMS.txt` to verify both files. Run `npm run dev` for the local demo. The icon source is in `art/mark.svg` and the four packaged PNG sizes are checked in.
 
 ## Tests
 
@@ -65,6 +79,7 @@ For a manual check, run `npm run dev`, open the printed loopback address with `/
 | src/worker.ts | Permissions, script registration, sender checks and serialized operations |
 | src/vault.ts | IndexedDB, per-field expiry and AES-GCM |
 | src/Popup.tsx and src/entry.tsx | React UI and Chrome adapter |
+| src/DraftDetails.tsx and src/selection.ts | Field review, expiry display and revision checks |
 | src/demo.tsx | Separate in-memory example adapter |
 | scripts/bundle.mjs | Browser bundles, packaged notices, ZIP and offline demo |
 | tests | Policy tests, browser harness, fixtures and native smoke test |

@@ -1,5 +1,6 @@
 import {matchPattern,supported} from './model'
 import type {Command, Patch, Result,Settings} from './model'
+import {changedMessage,preview} from './selection'
 import {blockedPage} from './policy'
 import * as db from './vault'
 
@@ -75,14 +76,21 @@ async function ui(req:Command,tabId?:number):Promise<Result>{
       cfg.days=req.days
       await db.configure(cfg)
       break
-    case 'delete': await db.remove(req.id); break
+    case 'delete': await db.deleteDraft(req.id,req.revision); break
+    case 'removeFields':
+      output.preview=preview(await db.removeFields(req.id,cfg.days,req.selection),cfg.days)
+      break
+    case 'removeSite': await db.removeSite(req.origin,req.revisions,cfg.days); break
     case 'clear': await db.clear(); break
-    case 'read': output.preview=(await db.read(req.id,cfg.days)).map(f=>f.value);break
+    case 'read': output.preview=preview(await db.read(req.id,cfg.days),cfg.days);break
     case 'restore': {
       if(!url||!origin||restricted||!tabId||current!==req.id||!tab?.active||
           !cfg.sites.includes(origin)||!await grant(origin))throw Error('Return to the original page and enable autosave.')
-      const fields=await db.read(current,cfg.days)
+      if(!req.selection)throw Error(changedMessage)
+      const fields=await db.read(current,cfg.days,req.selection)
       await ensure(tabId)
+      const live=await chrome.tabs.get(tabId)
+      if(!live.active||live.incognito||live.url!==url||!await grant(origin))throw Error('The page changed. Reopen FormKeeper.')
       const count=await chrome.tabs.sendMessage(tabId,{op:'fill',url,fields},{frameId:0})
       if(typeof count!=='number')throw Error('The page changed. Reopen FormKeeper.')
       output.restored=count
@@ -98,7 +106,11 @@ async function ui(req:Command,tabId?:number):Promise<Result>{
     // This tab may predate the user enabling this site in another window.
     await ensure(tabId).catch(()=>{})
   }
-  return {state:{origin,current,restricted,...cfg,drafts:await db.list(cfg.days)},...output}
+  const drafts=await db.list(cfg.days)
+  // Expiry can land between reading fields and enumerating metadata.
+  if((req.op==='read'||req.op==='removeFields') &&
+      output.preview?.length!==(drafts.find(d=>d.id===req.id)?.count??0))throw Error(changedMessage)
+  return {state:{origin,current,restricted,...cfg,drafts},...output}
 }
 
 async function fromPage(p:Patch|{op:'hello'},sender:chrome.runtime.MessageSender){

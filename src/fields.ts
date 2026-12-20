@@ -24,9 +24,10 @@ function identify(el: Control):Key|undefined{
 function autocompleteOk(el:Element) {
   return ['','on'].includes(attr(el,'autocomplete').trim().toLowerCase())
 }
+const optOut='[hidden],[inert],[aria-hidden=true i],[aria-disabled=true i],[data-formkeeper-ignore],[data-private],[data-sensitive]'
 function visible(el:Control) {
   if(!el.isConnected||el.matches(':disabled,[readonly],[inert]')||
-     el.closest('[hidden],[inert],[aria-hidden=true],[aria-disabled=true],[data-formkeeper-ignore],[data-private],[data-sensitive]'))return false
+     el.closest(optOut))return false
   if(!el.getClientRects().length||el.clientWidth<4||el.clientHeight<4)return false
   for(let n:Element|null=el;n;n=n.parentElement) {
     const css=getComputedStyle(n)
@@ -39,8 +40,14 @@ function permitted(el:Control) {
   if(el instanceof HTMLSelectElement && (el.multiple||el.size>1))return false
   if(!autocompleteOk(el)||el.hasAttribute('list')||el.hasAttribute('pattern')||
       !['','text'].includes(el.inputMode)||('maxLength' in el && el.maxLength>=0 && el.maxLength<=10))return false
-  if(el.form && (!autocompleteOk(el.form)||blockedContext(title(el.form)+' '+attr(el.form,'class')+' '+attr(el.form,'action'))))return false
+  if(el.form && (el.form.closest(optOut)||!autocompleteOk(el.form)||blockedContext(title(el.form)+' '+attr(el.form,'class')+' '+attr(el.form,'action'))))return false
   if(!visible(el))return false
+  // Form headings can identify a sensitive workflow on a generic URL.
+  if(el.form){
+    for(const heading of el.form.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > legend')){
+      if(blockedContext(heading.textContent||''))return false
+    }
+  }
   const names=[title(el),attr(el,'placeholder')]
   const hints=[attr(el,'class'),attr(el,'data-testid'),attr(el,'role')]
   for(const label of el.labels || []) {
@@ -50,6 +57,9 @@ function permitted(el:Control) {
   }
   for(const id of attr(el,'aria-labelledby').split(/\s+/)) {
     if(id)names.push(document.getElementById(id)?.textContent||'')
+  }
+  for(const id of attr(el,'aria-describedby').split(/\s+/)) {
+    if(id)hints.push(document.getElementById(id)?.textContent||'')
   }
   for(let n=el.parentElement; n && n!==el.form && n!==document.body; n=n.parentElement){
     if(blockedContext(title(n)+' '+attr(n,'class')))return false
@@ -112,7 +122,7 @@ export function listen(send:(patch:Patch)=>void) {
     for(const [el,{url,change}] of pending){
       let current=change
       // Fail closed on a reclassified field, even when the site changed it mid-edit.
-      if(el.isConnected && (!permitted(el)||unique(change)!==el))current={...change,value:null}
+      if(!permitted(el)||unique(change)!==el)current={...change,value:null}
       const list=batches.get(url) || []
       list.push(current); batches.set(url,list)
     }

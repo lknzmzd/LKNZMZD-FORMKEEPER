@@ -5,7 +5,8 @@ import {Popup} from './Popup'
 import {Logo} from './Artwork'
 import {fill,readChange} from './fields'
 import {merge, DAY} from './model'
-import type {Action,Info as DraftInfo,Field,State,Result} from './model'
+import {changedMessage,preview,selectedFields} from './selection'
+import type {Action,Field,State,Result} from './model'
 import './demo.css'
 
 const origin='https://studio.example'
@@ -16,53 +17,80 @@ const examples:[string,string[],number][]=[
   ['https://support.example',['Feature request','Product feedback','Please add a compact list view.','Medium'],185]
 ]
 function demoStore(update:()=>void){
-  const drafts:DraftInfo[]=examples.map(([origin,values,minutes],i)=>({id:String(i),origin,count:values.length,updated:Date.now()-minutes*60000}))
-  const state:State={origin,sites:examples.map(e=>e[0]),days:7,restricted:false,current:'0',drafts}
-  let fields:Field[]=[]
+  const state:State={origin,sites:examples.map(e=>e[0]),days:7,restricted:false,current:'0',drafts:[]}
+  const entries=new Map<string,Field[]>()
+  let serial=0
   const list=()=>Array.from(document.querySelectorAll<HTMLTextAreaElement|HTMLInputElement|HTMLSelectElement>('#sample-form input,#sample-form select,#sample-form textarea'))
+  function write(id:string,fields:Field[]){
+    state.drafts=state.drafts.filter(d=>d.id!==id)
+    if(!fields.length){entries.delete(id);return}
+    entries.set(id,fields)
+    state.drafts.push({
+      id,origin:examples[Number(id)][0],count:fields.length,
+      updated:Math.max(...fields.map(f=>f.updated)),revision:String(++serial)
+    })
+    state.drafts.sort((a,b)=>b.updated-a.updated)
+  }
   function change(el:Element) {
     if(!state.sites.includes(origin))return
     const c=readChange(el)
     if(!c)return
-    fields=merge(fields,[c],Date.now())
-    sync()
-  }
-  function sync(){
-    state.drafts=state.drafts.filter(d=>d.id!=='0')
-    if(fields.length)state.drafts.unshift({id:'0',origin,count:fields.length,updated:Math.max(...fields.map(f=>f.updated))})
+    write('0',merge(entries.get('0')||[],[c],Date.now()))
     update()
   }
   function reset(){
     for(const el of list())el.value=''
   }
   function init(){
-    list().slice(0,3).forEach((el,i)=>{
-      el.value=sample[i]
-      const c=readChange(el)
-      if(c)fields=merge(fields,[c],drafts[0].updated)
+    const controls=list()
+    examples.forEach(([,values,minutes],i)=>{
+      const updated=Date.now()-minutes*60000
+      const fields:Field[]=[]
+      values.forEach((value,j)=>{
+        if(i===0){
+          controls[j].value=value
+          const c=readChange(controls[j])
+          if(c?.value)fields.push({...c,value:c.value,updated})
+        }else fields.push({form:'example',field:String(j),kind:'text',value,updated})
+      })
+      write(String(i),fields)
     })
     reset()
-    sync()
+    update()
   }
   const action:Action=async cmd=>{
     const result:Result={state}
+    const id='id' in cmd?cmd.id:''
+    const fields=entries.get(id)||[]
+    const revision=state.drafts.find(d=>d.id===id)?.revision
     switch(cmd.op) {
       case 'period':
         state.days=cmd.days
-        fields=fields.filter(f=>f.updated>Date.now()-cmd.days*DAY)
-        state.drafts=state.drafts.filter(d=>d.updated>Date.now()-cmd.days*DAY)
-        sync();break
+        for(const [key,values] of entries)write(key,values.filter(f=>f.updated>Date.now()-cmd.days*DAY))
+        break
       case 'enable':state.sites=[...new Set([...state.sites,cmd.origin])];break
       case 'disable':state.sites=state.sites.filter(x=>x!==cmd.origin);break
-      case 'read':result.preview=cmd.id==='0'?fields.map(f=>f.value):examples[Number(cmd.id)][1];break
+      case 'read':result.preview=preview(fields,state.days);break
       case 'delete':
-        state.drafts=state.drafts.filter(d=>d.id!==cmd.id)
-        if(cmd.id==='0')fields=[]
+        if(revision!==cmd.revision)throw Error(changedMessage)
+        write(id,[])
         break
-      case 'clear':state.drafts=[];fields=[];break
-      case 'restore':
-        result.restored=state.sites.includes(origin)?fill(location.href,fields):0
+      case 'removeFields': {
+        const remove=new Set(selectedFields(fields,revision||'',cmd.selection))
+        const keep=fields.filter(f=>!remove.has(f))
+        write(id,keep)
+        result.preview=preview(keep,state.days)
         break
+      }
+      case 'removeSite':
+        for(const d of state.drafts)if(d.origin===cmd.origin&&cmd.revisions.includes(d.revision))write(d.id,[])
+        break
+      case 'clear':state.drafts=[];entries.clear();break
+      case 'restore':{
+        const chosen=selectedFields(fields,revision||'',cmd.selection)
+        result.restored=id==='0'&&state.sites.includes(origin)?fill(location.href,chosen):0
+        break
+      }
     }
     result.state={...state}
     return result
@@ -133,7 +161,7 @@ function Demo(){
       <div><h2>Try FormKeeper</h2><button aria-label="Close help" onClick={()=>info.current?.close()}><X size={18}/></button></div>
       <p>The sample page has just refreshed. Click <b>Restore draft</b> in the extension to bring back the saved entries.</p>
       <p>Edit the title or description, try a made-up access code and click <b>Simulate refresh</b>. Restore again to see which fields return. Existing text is left alone.</p>
-      <p>Use the autosave switch to pause saving, or open a draft to copy a field. Reset demo brings back the original examples.</p>
+      <p>Use the autosave switch to pause saving, or open a draft to choose which fields to restore, copy or delete. Reset demo brings back the original examples.</p>
       <p>Use fictional data here. This simulation resets when closed or reloaded. Install the Chrome extension for persistent drafts on sites you approve.</p>
     </dialog>
   </>

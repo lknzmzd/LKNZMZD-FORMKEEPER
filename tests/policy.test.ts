@@ -37,3 +37,10 @@ it('style classes can veto a field but cannot make it eligible',()=>{
   expect(eligibleLabel('field','input-text')).toBe(false)
   expect(eligibleLabel('message','payment-widget')).toBe(false)
 })
+
+describe('multilingual policy',()=>{
+  it.each(['Тема','сообщение','Описание','Şərh','Təsvir','açıqlama'])('recognizes %s',s=>expect(eligibleLabel(s)).toBe(true))
+  it.each(['Тема — номер карты','сообщение для входа: пароль','Описание адрес','text код','message Şifrə','Qeyd şəxsiyyət','Mesaj adres','Notiz Vorname','Titel Geburtsdatum','text كلمة المرور'])('filters %s',s=>expect(eligibleLabel(s)).toBe(false))
+  it.each(['вход','оплата','регистрация','ödəniş','şifrə','doğrulama','anmelden','überweisung'])('excludes page %s',s=>expect(blockedPage('https://work.example/'+encodeURIComponent(s))).toBe(true))
+  it.each(['Код 1234','Təsdiq kodu 1234','Şifre 1234','Kennwort ABC','Sicherheitscode 123','Doğrulama kodu 1234'])('excludes a labeled code %#',s=>expect(safeValue(s)).toBe(false))
+})

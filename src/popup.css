@@ -111,3 +111,14 @@ dialog button{padding:9px 13px;border-radius:8px;font-weight:600;background:#eff
 .confirm{background:var(--red);color:white}
 @media(max-width:370px){.hero{padding:16px}.folder{width:42%;right:0}.hero-copy{width:68%}.hero h1{font-size:21px}.inside{padding:0 14px}.lime{padding:0 11px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.details>p{margin:4px 0 10px}
+.field-actions{background:white;position:sticky;top:0;padding:8px 0 12px;border-bottom:1px solid var(--line);z-index:1}
+.selection-bar,.selection-buttons,.delete-options,.value label{display:flex;align-items:center;gap:8px}
+.selection-bar{justify-content:space-between;margin-bottom:10px;font-size:12px}
+.selection-buttons button{font-size:12px;padding:0 6px;flex:1}
+.value label{cursor:pointer;min-height:26px}
+.value input{width:16px;height:16px;accent-color:var(--green);margin:0}
+.value time{font-size:11px;color:#596d65}
+.delete-options{flex-wrap:wrap;margin-top:18px;gap:14px}
+.delete-options .link{color:var(--red)}
+@media(max-width:350px){.selection-buttons button svg{display:none}.value time{font-size:10px}}

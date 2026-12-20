@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "LKNZMZD FormKeeper",
   "short_name": "FormKeeper",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimum_chrome_version": "120",
   "description": "Save unfinished form drafts on sites you choose. Restore empty fields after a refresh, right from your own browser.",
   "icons": {"16":"icon16.png","32":"icon32.png","48":"icon48.png","128":"icon128.png"},

@@ -1,8 +1,11 @@
 import {useEffect, useRef, useState} from 'react'
-import {ArrowLeft, ArrowRight, Check, ChevronRight, CircleCheck, CircleHelp, Copy, FileText, Globe2, HardDrive, History, LockKeyhole, Power, RotateCcw, Search, Settings2, ShieldCheck, Trash2, X} from 'lucide-react'
+import {ArrowLeft, ArrowRight, Check, ChevronRight, CircleCheck, CircleHelp, FileText, Globe2, HardDrive, History, LockKeyhole, Power, RotateCcw, Search, Settings2, ShieldCheck, Trash2, X} from 'lucide-react'
 import {age, countLabel, host} from './model'
-import type {Action, Command, Info, Period, State} from './model'
+import type {Action, Command, Info, Period, State, Preview} from './model'
 import {Logo,Folder} from './Artwork'
+import {DraftDetails} from './DraftDetails'
+import {changedMessage} from './selection'
+import {version} from '../public/manifest.json'
 import './popup.css'
 
 type View = 'Home'|'Drafts'|'Settings'|'Privacy'|'Draft details'
@@ -12,7 +15,7 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
   const [state,set]=useState<State>()
   const [view,viewAs]=useState<View>('Home')
   const [query,filter]=useState('')
-  const [opened,open]=useState<{id:string,fields:string[]}>()
+  const [opened,open]=useState<{id:string,revision:string,days:Period,fields:Preview[]}>()
   const [modal,ask]=useState<Confirm>()
   const [note,tell]=useState<Note>()
   const [busy,working]=useState(false)
@@ -24,9 +27,10 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
   const on=!!(active && state.sites.includes(active))
   const current=state?.drafts.find(x=>x.id===state.current)
   const selected=state?.drafts.find(x=>x.id===opened?.id)
+  const sameSite=state?.drafts.filter(d=>d.origin===selected?.origin)||[]
   const inaccessible=!active||state.restricted
   const go=(next:View)=>{
-    viewAs(next);filter('');tell(undefined)
+    viewAs(next);filter('');tell(undefined);ask(undefined)
     if(next!=='Draft details')open(undefined)
     main.current?.scrollTo(0,0)
   }
@@ -37,28 +41,45 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
       set(data.state)
       tick(Date.now())
       switch(cmd.op){
-        case 'read':
-          if(!data.preview?.length){tell({text:'That draft is no longer available.',alert:true});break}
-          previous.current=view
+        case 'removeFields':
+        case 'read': {
+          const draft=data.state.drafts.find(d=>d.id===cmd.id)
+          if(!draft||!data.preview?.length){
+            if(cmd.op==='removeFields')go(previous.current)
+            tell({text:cmd.op==='removeFields'?'Draft deleted.':'That draft is no longer available.'})
+            break
+          }
+          if(view!=='Draft details')previous.current=view
           go('Draft details')
-          open({id:cmd.id,fields:data.preview})
+          open({id:cmd.id,revision:draft.revision,days:data.state.days,fields:data.preview})
+          if(cmd.op==='removeFields')tell({text:countLabel(cmd.selection.indexes.length)+' deleted.'})
           break
+        }
         case 'restore':{
           const n=data.restored??0
           go('Home')
-          tell(n?{text:countLabel(n)+' restored.'+(current&&n<current.count?' Other fields were left alone.':'')}:
+          tell(n?{text:countLabel(n)+' restored.'+(n<cmd.selection.indexes.length?' Other fields were left alone.':'')}:
             {text:'No empty matches. Check the form or open the draft to copy text.',alert:true})
           break
         }
         case 'disable': tell({text:'Autosave off. Existing drafts stay until expiry.'}); break
         case 'enable': tell({text:'Autosave on. New edits will be saved here.'});break
         case 'clear':tell({text:'All drafts deleted.'});break
+        case 'removeSite':
+          go(previous.current)
+          tell({text:'Drafts deleted for '+host(cmd.origin)+'.'});break
         case 'delete':
           if(view==='Draft details')go(previous.current)
           tell({text:'Draft deleted.'});break
         case 'period':tell({text:'Draft retention updated.'});break
       }
-    } catch(e){tell({text:e instanceof Error?e.message:'Could not open FormKeeper.',alert:true})}
+    } catch(e){
+      if(e instanceof Error&&e.message===changedMessage){
+        if(view==='Draft details')go(previous.current)
+        void run({op:'status'},true)
+      }
+      tell({text:e instanceof Error?e.message:'Could not open FormKeeper.',alert:true})
+    }
     finally{if(!background)working(false)}
   }
   useEffect(()=>{void run({op:'status'},true)},[action,revision])
@@ -66,6 +87,22 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
     const id=setInterval(()=>{void run({op:'status'},true)},30000)
     return ()=>clearInterval(id)
   },[action])
+  useEffect(()=>{
+    if(!opened)return
+    if(!selected||selected.revision!==opened.revision||opened.days!==state?.days){
+      go(previous.current)
+      tell({text:changedMessage,alert:true})
+      return
+    }
+    const until=Math.min(...opened.fields.map(f=>f.expires))-Date.now()
+    if(until>2_147_483_647)return
+    const timer=setTimeout(()=>{
+      go(previous.current)
+      tell({text:'A saved field expired. Reopen the draft to see what remains.'})
+      void run({op:'status'},true)
+    },Math.max(0,until))
+    return ()=>clearTimeout(timer)
+  },[opened,selected?.revision,state?.days])
   useEffect(()=>{if(!note||note.alert)return
     const id=setTimeout(()=>tell(undefined),3800)
     return ()=>clearTimeout(id)
@@ -75,7 +112,7 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
     if(active)void run({op:on?'disable':'enable',origin:active})
   }
   function discard(d:Info){
-    ask({title:'Delete this draft?',note:'This removes the saved copy for '+host(d.origin)+'. The form on the page will stay as it is.',button:'Delete draft',command:{op:'delete',id:d.id}})
+    ask({title:'Delete this draft?',note:'This removes the saved copy for '+host(d.origin)+'. The form on the page will stay as it is.',button:'Delete draft',command:{op:'delete',id:d.id,revision:d.revision}})
   }
   function retention(days:Period){
     if(!state||days===state.days)return
@@ -101,7 +138,7 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
         <h1>{heading}</h1>
         <p title={current?time(current):undefined}>{subtitle}</p>
         {!inaccessible&&(!on?<button disabled={busy} className="lime" onClick={toggle}><Power/> Enable for this site</button>:
-          current?<button disabled={busy} className="lime" onClick={()=>run({op:'restore',id:current.id})}><RotateCcw/> Restore draft</button>:
+          current?<button disabled={busy} className="lime" onClick={()=>run({op:'restore',id:current.id,selection:{revision:current.revision,indexes:Array.from({length:current.count},(_,i)=>i)}})}><RotateCcw/> Restore draft</button>:
           <button className="subtle" onClick={()=>go('Privacy')}><CircleHelp/> Supported fields</button>)}
       </div>
     </section>
@@ -131,16 +168,18 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
       <div className="list-head"><h2>{visible.length} saved draft{visible.length===1?'':'s'}</h2></div>
       {visible.length?<div className="rows">{rows(visible)}</div>:<div className="empty"><Search/>No matching drafts</div>}
     </>}
-    {view==='Draft details'&&(selected&&opened?<div className="inner-view">
-      <h2 className="detail-title">{host(selected.origin)}</h2>
-      <p>{countLabel(selected.count)} · {time(selected)}</p>
-      {selected===current && on && !inaccessible?<button className="solid" disabled={busy} onClick={()=>run({op:'restore',id:selected.id})}><RotateCcw size={16}/> Restore empty fields</button>:
-        <p className="explain">To restore, open the original page with autosave on. You can also copy individual fields below.</p>}
-      {opened.fields.map((text,i)=><div className="value" key={i}><div><b>Field {i+1}</b>
-        <button className="link" onClick={async()=>{try{await navigator.clipboard.writeText(text);tell({text:'Field copied.'})}catch{tell({text:'Select the text to copy it manually.',alert:true})}}}><Copy size={14}/>Copy</button></div>
-        <pre dir="auto">{text}</pre></div>)}
-      <button className="danger" onClick={()=>discard(selected)}><Trash2/> Delete draft</button>
-    </div>:<div className="empty">Draft expired or deleted.</div>)}
+    {view==='Draft details'&&selected&&opened&&selected.revision===opened.revision&&
+      <DraftDetails key={opened.revision} draft={selected} fields={opened.fields} busy={busy} now={now}
+        canRestore={selected===current && on && !inaccessible}
+        notify={(text,alert)=>tell({text,alert})}
+        restore={selection=>run({op:'restore',id:selected.id,selection})}
+        forget={selection=>ask({title:'Delete selected fields?',button:'Delete fields',
+          note:'Remove '+countLabel(selection.indexes.length)+' from this saved draft? The live form will stay as it is.',
+          command:{op:'removeFields',id:selected.id,selection}})}
+        discard={()=>discard(selected)} siteCount={sameSite.length}
+        removeSite={sameSite.length>1?()=>ask({title:'Delete drafts for this site?',button:'Delete site drafts',
+          note:'This permanently deletes all '+sameSite.length+' drafts for '+selected.origin+'. Autosave settings will stay the same.',
+          command:{op:'removeSite',origin:selected.origin,revisions:sameSite.map(d=>d.revision)}}):undefined}/>}
     {view==='Settings'&&<div className="inner-view">
       <h2>Keep saved fields for</h2>
       <div className="segments">{([1,7,30] as const).map(days=><button key={days} aria-pressed={days===state.days} disabled={busy} onClick={()=>retention(days)}>{days} day{days>1?'s':''}</button>)}</div>
@@ -149,7 +188,7 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
       {state.sites.length?state.sites.map(o=><div className="permission" key={o}><Globe2 size={16}/><b title={o}>{host(o)}</b><button className="link" onClick={()=>run({op:'disable',origin:o})} disabled={busy}>Turn off</button></div>):<p>Enable autosave from a website to add it here.</p>}
       <button className="privacy" onClick={()=>go('Privacy')}><ShieldCheck size={18}/> Privacy &amp; supported fields <ChevronRight size={16}/></button>
       <button className="danger" disabled={!state.drafts.length||busy} onClick={()=>ask({title:'Delete all drafts?',note:'This permanently removes all saved fields across every site. Autosave settings will stay the same.',button:'Delete all drafts',command:{op:'clear'}})}><Trash2/> Delete all drafts</button>
-      <p className="smallprint">LKNZMZD FormKeeper · v1.0.0</p>
+      <p className="smallprint">LKNZMZD FormKeeper · v{version}</p>
     </div>}
     {view==='Privacy'&&<div className="inner-view privacy-page">
       <div className="privacy-line"><HardDrive/><h2>On this device</h2></div>

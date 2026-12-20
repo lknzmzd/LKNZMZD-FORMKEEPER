@@ -37,7 +37,7 @@ export async function harness(context:BrowserContext) {
   for(const p of [web,popup,bg])p.on('pageerror',e=>errors.push(e.message))
   await context.route('**/*',async r=>{
     const u=new URL(r.request().url())
-    if(u.origin==='https://studio.example')return r.fulfill({contentType:'text/html',body:fixture})
+    if(u.origin==='https://studio.example'||u.origin==='https://studio.example:8443')return r.fulfill({contentType:'text/html',body:fixture})
     if(u.origin==='https://extension.example'){
       if(u.pathname==='/worker')return r.fulfill({contentType:'text/html',body:'<!doctype html><title>Worker test</title>'})
       if(u.pathname==='/popup.html'||u.pathname.startsWith('/assets/'))return r.fulfill({path:path.join('dist',u.pathname.slice(1))})

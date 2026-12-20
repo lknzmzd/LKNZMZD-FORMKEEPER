@@ -1,0 +1,207 @@
+import {test, expect} from '@playwright/test'
+import {harness} from './harness'
+import {pathToFileURL} from 'node:url'
+
+test('choose fields after reload, discard one and restore only the remaining draft',async({context})=>{
+  const {web,popup,writes,enable,ready,restart,errors}=await harness(context)
+  await enable()
+  await web.locator('#title').fill('Revisit this title')
+  await web.locator('#notes').fill('Recover only this paragraph')
+  await web.locator('#blur').click()
+  await expect.poll(()=>writes.length).toBeGreaterThanOrEqual(2)
+  await web.reload()
+  await ready()
+  await popup.reload()
+  const details=popup.locator('.row')
+  const restore=popup.getByRole('button',{name:'Restore selected'})
+  const forget=popup.getByRole('button',{name:'Delete selected'})
+  await details.click()
+  await expect(popup.locator('time')).toHaveCount(2)
+  await popup.getByRole('button',{name:'Clear selection'}).click()
+  await expect(restore).toBeDisabled()
+  await expect(forget).toBeDisabled()
+  await popup.getByRole('checkbox',{name:'Select field 2'}).check()
+  await restore.click()
+  await expect(web.locator('#title')).toHaveValue('')
+  await expect(web.locator('#notes')).toHaveValue('Recover only this paragraph')
+  await details.click()
+  await popup.getByRole('checkbox',{name:'Select field 1'}).uncheck()
+  await forget.click()
+  await popup.getByRole('button',{name:'Cancel'}).click()
+  await expect(popup.locator('pre')).toHaveCount(2)
+  await forget.click()
+  await popup.locator('.confirm').click()
+  await expect(popup.locator('pre')).toHaveText(['Revisit this title'])
+  await expect(web.locator('#notes')).toHaveValue('Recover only this paragraph')
+  await restart()
+  await web.reload()
+  await ready()
+  await popup.reload()
+  await popup.getByRole('button',{name:'Restore draft'}).click()
+  await expect(web.locator('#title')).toHaveValue('Revisit this title')
+  await expect(web.locator('#notes')).toHaveValue('')
+  await details.click()
+  await forget.click()
+  await popup.locator('.confirm').click()
+  await expect(popup.getByText('No drafts yet')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('stale preview cannot delete or restore a newer revision, even with the same timestamp',async({context})=>{
+  const {web,popup,bg,writes,enable,ready}=await harness(context)
+  await enable()
+  await bg.evaluate(()=>{const frozen=Date.now();Date.now=()=>frozen})
+  async function save(text:string){
+    const count=writes.length
+    await web.locator('#notes').fill(text)
+    await web.locator('#blur').click()
+    await expect.poll(()=>writes.length).toBeGreaterThan(count)
+  }
+  await save('Original notes')
+  await popup.reload()
+  await popup.locator('.row').click()
+  await popup.getByRole('button',{name:'Delete selected'}).click()
+  await save('Revised in another window')
+  await popup.locator('.confirm').click()
+  await expect(popup.getByRole('status')).toContainText('draft changed')
+  await popup.locator('.row').click()
+  await expect(popup.locator('pre')).toHaveText('Revised in another window')
+  await save('Newer version')
+  await web.reload()
+  await ready()
+  await popup.getByRole('button',{name:'Restore selected'}).click()
+  await expect(popup.getByRole('status')).toContainText('draft changed')
+  await expect(web.locator('#notes')).toHaveValue('')
+  await popup.locator('.row').click()
+  await expect(popup.locator('pre')).toHaveText('Newer version')
+})
+
+test('site deletion is scoped to the exact origin and preserves opt-in and other sites',async({context})=>{
+  const {web,popup,writes,enable,ready,root,send}=await harness(context)
+  await enable()
+  for(const path of ['/a','/b','https://studio.example:8443/c']){
+    await web.goto(new URL(path,'https://studio.example').href)
+    if(path.includes('8443')){
+      await popup.reload()
+      await enable()
+    }
+    await ready()
+    const n=writes.length
+    await web.locator('#notes').fill('Separate form '+path.slice(-1))
+    await web.locator('#blur').click()
+    await expect.poll(()=>writes.length).toBeGreaterThan(n)
+  }
+  await popup.reload()
+  await expect(popup.locator('.row')).toHaveCount(3)
+  await popup.locator('.row').nth(1).click()
+  await popup.getByRole('button',{name:'Delete all 2 drafts for this site'}).click()
+  await popup.locator('.confirm').click()
+  await expect(popup.locator('.row')).toHaveCount(1)
+  await expect(popup.locator('.row')).toContainText('studio.example:8443')
+  const {state}=await send({command:{op:'status'},tabId:5},root+'popup.html') as {state:{sites:string[]}}
+  expect(state.sites).toEqual(['https://studio.example','https://studio.example:8443'])
+})
+
+test('description hints, private form owners and sensitive headings veto captures',async({context})=>{
+  const {web,enable,writes}=await harness(context)
+  await enable()
+  await web.evaluate(()=>{
+    document.body.insertAdjacentHTML('beforeend',`
+      <div id="hint">Enter your security code</div>
+      <input id="description" aria-describedby="hint">
+      <form data-formkeeper-ignore id="ignored"></form><input form="ignored" id="subject">
+      <form><h2>Оплата</h2><textarea id="message"></textarea></form>
+      <label>Mövzu<input id="movzu"></label>`)
+  })
+  for(const id of ['description','subject','message'])await web.locator('#'+id).fill('Should stay private')
+  await web.locator('#movzu').fill('Yarımçıq mətn')
+  await web.locator('#blur').click()
+  await expect.poll(()=>writes.length).toBeGreaterThan(0)
+  expect(JSON.stringify(writes)).not.toContain('Should stay private')
+  expect(JSON.stringify(writes)).toContain('Yarımçıq mətn')
+})
+
+test('offline demo supports selective recovery and field deletion on a narrow screen',async({page})=>{
+  await page.setViewportSize({width:350,height:830})
+  await page.goto(pathToFileURL('release/LKNZMZD-FormKeeper-Demo.html').href)
+  await page.locator('.row').first().click()
+  await page.getByRole('checkbox',{name:'Select field 2'}).uncheck()
+  await page.getByRole('button',{name:'Restore selected'}).click()
+  await expect(page.locator('select')).toHaveValue('')
+  await expect(page.locator('[name=title]')).toHaveValue('Spring collection')
+  await page.locator('.row').first().click()
+  await page.getByRole('button',{name:'Clear selection'}).click()
+  await page.getByRole('checkbox',{name:'Select field 2'}).check()
+  await page.getByRole('button',{name:'Delete selected'}).click()
+  await page.locator('.confirm').click()
+  await expect(page.locator('pre')).toHaveCount(2)
+  expect(await page.locator('.inside').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+})
+
+test('quick restore rechecks the visible draft and active tab',async({context})=>{
+  const {web,popup,bg,writes,enable,ready}=await harness(context)
+  await enable()
+  await web.locator('#notes').fill('What I saw earlier')
+  await web.locator('#blur').click()
+  await expect.poll(()=>writes.length).toBeGreaterThan(0)
+  await popup.reload()
+  const restore=popup.getByRole('button',{name:'Restore draft'})
+  await expect(restore).toBeVisible()
+  const n=writes.length
+  await web.locator('#notes').fill('Updated text')
+  await web.locator('#blur').click()
+  await expect.poll(()=>writes.length).toBeGreaterThan(n)
+  await web.reload()
+  await ready()
+  await restore.click()
+  await expect(popup.getByRole('status')).toContainText('draft changed')
+  await expect(web.locator('#notes')).toHaveValue('')
+  await popup.reload()
+  await expect(restore).toBeVisible()
+  await bg.evaluate(()=>{
+    const api=(window as any).chrome.tabs
+    const get=api.get
+    let calls=0
+    api.get=async()=>({...await get(),active:++calls===1})
+  })
+  await restore.click()
+  await expect(popup.getByRole('status')).toContainText('page changed')
+  await expect(web.locator('#notes')).toHaveValue('')
+})
+
+test('declining access keeps the site off and captures nothing',async({context})=>{
+  const {web,popup,writes}=await harness(context)
+  await popup.evaluate(()=>{(window as any).chrome.permissions.request=async()=>false})
+  await popup.getByRole('button',{name:'Enable for this site'}).click()
+  await expect(popup.getByRole('status')).toContainText('access was declined')
+  await expect(popup.getByRole('switch')).toHaveAttribute('aria-checked','false')
+  await web.locator('#notes').fill('Never saved')
+  await web.locator('#blur').click()
+  await popup.reload()
+  await expect(popup.getByText('No drafts yet')).toBeVisible()
+  expect(writes).toEqual([])
+})
+
+test('expiration during selection cannot shift the chosen field to another entry',async({context})=>{
+  const {bg,web,popup,writes,enable,ready}=await harness(context)
+  await enable()
+  await web.locator('#title').fill('Older field')
+  await web.locator('#blur').click()
+  await expect.poll(()=>writes.length).toBeGreaterThan(0)
+  await bg.evaluate(()=>{const now=Date.now();Date.now=()=>now+5*86400000})
+  const n=writes.length
+  await web.locator('#notes').fill('Newer field')
+  await web.locator('#blur').click()
+  await expect.poll(()=>writes.length).toBeGreaterThan(n)
+  await web.reload()
+  await ready()
+  await popup.reload()
+  await popup.locator('.row').click()
+  await popup.getByRole('checkbox',{name:'Select field 2'}).uncheck()
+  await bg.evaluate(()=>{const now=Date.now();Date.now=()=>now+3*86400000})
+  await popup.getByRole('button',{name:'Restore selected'}).click()
+  await expect(popup.getByRole('status')).toContainText('draft changed')
+  await expect(web.locator('#notes')).toHaveValue('')
+  await popup.locator('.row').click()
+  await expect(popup.locator('pre')).toHaveText(['Newer field'])
+})

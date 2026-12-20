@@ -1,7 +1,7 @@
 {
   "name":"lknzmzd-formkeeper",
   "description":"Local form draft recovery for Chrome",
-  "version":"1.0.0",
+  "version": "1.1.0",
   "private":true,
   "type":"module",
   "scripts":{

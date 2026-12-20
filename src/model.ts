@@ -4,14 +4,20 @@ export type Change = Key & {value:string|null}
 export type Field = Key & {value:string, updated:number}
 export type Period = 1 | 7 | 30
 export type Settings = {sites:string[], days:Period}
-export type Info = {id:string, origin:string, count:number, updated:number}
+export type Info = {id:string, origin:string, count:number, updated:number, revision:string}
+export type Preview = {value:string, kind:Kind, expires:number}
+export type Selection = {revision:string, indexes:number[]}
 export type State = Settings & {drafts:Info[], current?:string, origin?:string, restricted:boolean}
 export type Command =
   | {op:'status' | 'clear'}
   | {op:'enable' | 'disable', origin:string}
   | {op:'period', days:Period}
-  | {op:'delete' | 'read' | 'restore', id:string}
-export type Result = {state:State, preview?:string[], restored?:number}
+  | {op:'read', id:string}
+  | {op:'delete', id:string, revision:string}
+  | {op:'removeFields', id:string, selection:Selection}
+  | {op:'removeSite', origin:string, revisions:string[]}
+  | {op:'restore', id:string, selection:Selection}
+export type Result = {state:State, preview?:Preview[], restored?:number}
 export type Action = (request:Command)=>Promise<Result>
 export type Patch = {op:'edit', url:string, changes:Change[]} | {op:'forget',url:string,form:string}
 export const DAY = 86_400_000
