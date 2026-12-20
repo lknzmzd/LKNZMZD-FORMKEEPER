@@ -1,10 +1,25 @@
 # LKNZMZD FormKeeper
 
-**04 • Chrome extension • v1.1.0**
+**04 • Chrome extension • v1.2.0**
 
 FormKeeper saves unfinished form text on sites you choose. It runs locally in the browser, with no account, backend or telemetry. It never submits your form.
 
-## New in 1.1.0
+## Website and private dashboard
+
+Version 1.2.0 adds a responsive companion website, a Chrome download, an interactive demo, a user guide and a privacy page. [Connect this repository to Cloudflare](docs/CLOUDFLARE.md) for automatic website updates from `main`.
+
+1. On the deployed homepage, click **Connect FormKeeper**. Leave the setup dialog open.
+2. Open FormKeeper in the Chrome toolbar, check the website address, select **Link website** and approve site access.
+3. Click **Open dashboard** on the homepage. Review saved fields in a separate extension tab. The website receives only link and launch status.
+4. To remove the shortcut, select **Settings → Connected website → Disconnect**. Autosave for other sites is independent.
+
+You can use the extension without the website. Linking works on one approved origin per profile. No fixed hostname or Chrome Web Store ID is required.
+
+For a separate deployment using a repository copy, you can also use Cloudflare’s setup button. Verify `npm run build` as the build command before deploying.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lknzmzd/LKNZMZD-FORMKEEPER)
+
+## Draft controls from 1.1.0
 
 - Restore only the fields you select. Review each value and its expiry in **Draft details**.
 - Delete individual fields, a whole draft or all drafts from a single site.
@@ -13,7 +28,7 @@ FormKeeper saves unfinished form text on sites you choose. It runs locally in th
 
 ## Install the built extension
 
-Open the latest successful [Check FormKeeper run](https://github.com/lknzmzd/LKNZMZD-FORMKEEPER/actions/workflows/check.yml?query=branch%3Amain) for `main`. Download and extract **formkeeper-build**. It contains the Chrome ZIP, a standalone demo and SHA-256 checksums. You can also build from source below.
+Open the latest successful [Check FormKeeper run](https://github.com/lknzmzd/LKNZMZD-FORMKEEPER/actions/workflows/check.yml?query=branch%3Amain) for `main`. Download and extract **formkeeper-build**. It contains separate Chrome and Cloudflare ZIPs, a standalone demo and SHA-256 checksums. You can also build from source below.
 
 1. Extract the Chrome ZIP into a folder you plan to keep. The folder should contain `manifest.json`.
 2. Open `chrome://extensions` in desktop Chrome 120 or later. Enable **Developer mode**.
@@ -54,7 +69,7 @@ npm ci
 npm run build
 ```
 
-Load the generated `dist` directory in Chrome. The build verifies the ZIP contents and writes the Chrome ZIP, self-contained demo and `SHA256SUMS.txt` to `release`. On Linux, run `cd release && sha256sum --check SHA256SUMS.txt` to verify both files. Run `npm run dev` for the local demo. The icon source is in `art/mark.svg` and the four packaged PNG sizes are checked in.
+Load the generated `dist` directory in Chrome. The website output is `site-dist/`. The build verifies both ZIPs and writes the extension, Cloudflare archive, self-contained demo and `SHA256SUMS.txt` to `release/`. On Linux, run `cd release && sha256sum --check SHA256SUMS.txt` to verify all three files. Run `npm run dev` for the local demo. The icon source is in `art/mark.svg` and the four packaged PNG sizes are checked in.
 
 ## Tests
 
@@ -65,7 +80,7 @@ npm run check
 
 This runs Vitest policy and merge tests, TypeScript checks, a production build and Playwright tests. Browser tests exercise the standalone demo and run the compiled popup, capture script and worker in separate browser documents. The harness simulates Chrome extension APIs while using real IndexedDB, Web Crypto, form controls and browser events. Test pages are fulfilled with local fixtures.
 
-The native Chromium test is opt-in. Set the environment variable `NATIVE_MV3=1` and run `npm run e2e` with a full Playwright Chromium installation. The workflow enables it. The native test uses a disposable extension copy with a fixture-only host grant, leaving the distributed manifest unchanged. It does not automate the native permission dialog. Set `CHROMIUM_PATH` to select a custom executable if needed.
+The native Chromium test is opt-in. Set the environment variable `NATIVE_MV3=1` and run `npm run e2e` with a full Playwright Chromium installation. The workflow enables it. The native test uses a disposable extension copy with fixture-only host grants, leaving the distributed manifest unchanged. It does not automate the native permission dialog. Set `CHROMIUM_PATH` to select a custom executable if needed.
 
 For a manual check, run `npm run dev`, open the printed loopback address with `/tests/form.html` appended and enable the actual extension there. Use fictional data. Verify that declining permission keeps autosave off, that a refresh and a browser restart allow recovery after a confirmed save, that changing a prefilled field does not cause an overwrite, and that removing access and deleting drafts work. Review these flows in the target Chrome release before public distribution.
 
@@ -76,6 +91,9 @@ For a manual check, run `npm run dev`, open the printed loopback address with `/
 | public/manifest.json | Manifest V3, optional hosts, popup and worker |
 | src/policy.ts and src/fields.ts | Field filtering, trusted edits and safe fill |
 | src/content.ts | Top-frame event listeners in the isolated world |
+| src/companion.ts | Website setup marker and trusted launch clicks |
+| website/ and scripts/website.mjs | Static pages, website controls, assets and hosted demo |
+| docs/CLOUDFLARE.md and wrangler.jsonc | Hosting, build configuration, checks and rollback |
 | src/worker.ts | Permissions, script registration, sender checks and serialized operations |
 | src/vault.ts | IndexedDB, per-field expiry and AES-GCM |
 | src/Popup.tsx and src/entry.tsx | React UI and Chrome adapter |

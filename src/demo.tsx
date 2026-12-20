@@ -9,6 +9,8 @@ import {changedMessage,preview,selectedFields} from './selection'
 import type {Action,Field,State,Result} from './model'
 import './demo.css'
 
+declare const __HOSTED_DEMO__:boolean
+const hosted=typeof __HOSTED_DEMO__!=='undefined'&&__HOSTED_DEMO__
 const origin='https://studio.example'
 const sample=['Spring collection','Brand identity','Create a fresh visual identity for the spring collection. Include a color palette, packaging concepts and a style guide for the launch.']
 const examples:[string,string[],number][]=[
@@ -144,7 +146,7 @@ function Demo(){
   const info=useRef<HTMLDialogElement>(null)
   return <>
     <header className="demo-head"><div className="wrap">
-      <Logo extended/>
+      {hosted?<a className="demo-back" aria-label="Back to FormKeeper" href="/"><Logo extended/></a>:<Logo extended/>}
       <nav><button onClick={()=>info.current?.showModal()}><CircleHelp size={16}/>How it works</button>
       <button className="reset" onClick={()=>restart(i=>i+1)}><RotateCcw size={15}/>Reset demo</button></nav>
     </div></header>

@@ -131,6 +131,7 @@ export function listen(send:(patch:Patch)=>void) {
   }
   function edit(e:Event) {
     const el=e.target
+    if(document.body?.hasAttribute('data-formkeeper-demo'))return
     if(!e.isTrusted || !control(el) || (e instanceof InputEvent && e.isComposing) || blockedPage(location.href))return
     let change=readChange(el)
     if(!change) {
@@ -153,6 +154,7 @@ export function listen(send:(patch:Patch)=>void) {
     }
   }
   function submitted(e:Event) {
+    if(document.body?.hasAttribute('data-formkeeper-demo'))return
     if(!e.isTrusted||!(e.target instanceof HTMLFormElement))return
     const form=formId(e.target)
     const url=location.href

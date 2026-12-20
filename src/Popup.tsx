@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
-import {ArrowLeft, ArrowRight, Check, ChevronRight, CircleCheck, CircleHelp, FileText, Globe2, HardDrive, History, LockKeyhole, Power, RotateCcw, Search, Settings2, ShieldCheck, Trash2, X} from 'lucide-react'
+import {ArrowLeft, ArrowRight, Check, ChevronRight, CircleCheck, CircleHelp, FileText, Globe2, HardDrive, History, LockKeyhole, Plug, Power, RotateCcw, Search, Settings2, ShieldCheck, Trash2, X} from 'lucide-react'
 import {age, countLabel, host} from './model'
 import type {Action, Command, Info, Period, State, Preview} from './model'
 import {Logo,Folder} from './Artwork'
@@ -11,7 +11,7 @@ import './popup.css'
 type View = 'Home'|'Drafts'|'Settings'|'Privacy'|'Draft details'
 type Confirm = {title:string, note:string, command:Command, button:string}
 type Note = {text:string, alert?:boolean}
-export function Popup({action,revision=0}:{action:Action,revision?:number}){
+export function Popup({action,revision=0,dashboard=false}:{action:Action,revision?:number,dashboard?:boolean}){
   const [state,set]=useState<State>()
   const [view,viewAs]=useState<View>('Home')
   const [query,filter]=useState('')
@@ -24,6 +24,8 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
   const previous=useRef<View>('Home')
   const main=useRef<HTMLDivElement>(null)
   const active=state?.origin
+  const linked=!!active&&state?.companion===active
+  const website=linked||!!state?.linking
   const on=!!(active && state.sites.includes(active))
   const current=state?.drafts.find(x=>x.id===state.current)
   const selected=state?.drafts.find(x=>x.id===opened?.id)
@@ -62,6 +64,8 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
             {text:'No empty matches. Check the form or open the draft to copy text.',alert:true})
           break
         }
+        case 'link': tell({text:'Website linked. Return to the page to open your dashboard.'});break
+        case 'unlink': tell({text:'Website disconnected. Your drafts are unchanged.'});break
         case 'disable': tell({text:'Autosave off. Existing drafts stay until expiry.'}); break
         case 'enable': tell({text:'Autosave on. New edits will be saved here.'});break
         case 'clear':tell({text:'All drafts deleted.'});break
@@ -129,6 +133,28 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
     <button className="icon trash" aria-label={'Delete draft for '+host(d.origin)} onClick={()=>discard(d)} disabled={busy}><Trash2 size={16}/></button>
   </div>)
   function hero(){
+    if(dashboard)return <section className="hero">
+      <Folder/><div className="hero-copy"><div className="tag"><span/> This browser only</div>
+      <h1>Private dashboard</h1>
+      <p>Review saved drafts here. To restore a form, open FormKeeper on its original page.</p>
+      </div>
+    </section>
+    if(active&&website){
+      const another=!!state?.companion&&!linked
+      return <section className="hero companion">
+        <div className="tag"><Plug size={15}/> Website connection</div>
+        <h1>{linked?'Website linked':'Link this website?'}</h1>
+        <p>{linked?'The website button opens your private dashboard. Your drafts stay in Chrome.':
+          another?'Disconnect the current website in Settings before linking another.':
+          on?'Turn off autosave for this site before linking it.':
+          'Only link a site you trust. Its button can open your dashboard in a separate tab. Your drafts stay private.'}</p>
+        <button className="lime" disabled={busy||(!linked&&state?.restricted)} onClick={()=>{
+          if(another)go('Settings')
+          else if(on)toggle()
+          else void run({op:linked?'unlink':'link',origin:active})
+        }}>{linked?'Disconnect website':another?'Open settings':on?'Turn off autosave':'Link website'}</button>
+      </section>
+    }
     const heading=!active?'Open a website':state?.restricted?'Saving paused':!on?'Keep your work':current?countLabel(current.count)+' saved':'Autosave is on'
     const subtitle=!active?'Choose a regular HTTPS page to start saving drafts.':state?.restricted?'FormKeeper skips sensitive pages.':!on?'Save unfinished drafts on this site.':current?'Updated '+age(current.updated,now).toLowerCase():'Start typing in a supported field.'
     return <section className="hero">
@@ -156,11 +182,11 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
     {!state?<div className="empty">{note?'Unable to load your drafts.':'Opening FormKeeper…'}</div>:<>
     {view==='Home'&&<>
       {active&&<div className="site"><Globe2 size={16}/><b title={active}>{host(active)}</b>
-        <button className="switch" role="switch" aria-checked={on} aria-label="Autosave on this site" disabled={busy||(!on&&state.restricted)} onClick={toggle}>Autosave <span/></button>
+        {!website&&<button className="switch" role="switch" aria-checked={on} aria-label="Autosave on this site" disabled={busy||(!on&&state.restricted)} onClick={toggle}>Autosave <span/></button>}
       </div>}
       {hero()}
       <div className="list-head"><h2>Recent drafts</h2>{!!state.drafts.length&&<button className="link" onClick={()=>go('Drafts')}>View all <ArrowRight size={14}/></button>}</div>
-      {state.drafts.length?<div className="rows">{rows(state.drafts.slice(0,3))}</div>:
+      {state.drafts.length?<div className="rows">{rows(dashboard?state.drafts:state.drafts.slice(0,3))}</div>:
         <div className="empty"><History/><strong>No drafts yet</strong><p>Saved drafts will appear here.</p></div>}
     </>}
     {view==='Drafts'&&<>
@@ -184,6 +210,12 @@ export function Popup({action,revision=0}:{action:Action,revision?:number}){
       <h2>Keep saved fields for</h2>
       <div className="segments">{([1,7,30] as const).map(days=><button key={days} aria-pressed={days===state.days} disabled={busy} onClick={()=>retention(days)}>{days} day{days>1?'s':''}</button>)}</div>
       <p>Each field expires after its last edit.</p>
+      {state.companion&&<>
+        <h2>Connected website</h2>
+        <div className="permission"><Plug size={16}/><b title={state.companion}>{host(state.companion)}</b>
+          <button className="link" disabled={busy} onClick={()=>run({op:'unlink',origin:state.companion!})}>Disconnect</button>
+        </div><p>This website can open the private dashboard. It cannot read your drafts.</p>
+      </>}
       <h2>Sites with autosave</h2>
       {state.sites.length?state.sites.map(o=><div className="permission" key={o}><Globe2 size={16}/><b title={o}>{host(o)}</b><button className="link" onClick={()=>run({op:'disable',origin:o})} disabled={busy}>Turn off</button></div>):<p>Enable autosave from a website to add it here.</p>}
       <button className="privacy" onClick={()=>go('Privacy')}><ShieldCheck size={18}/> Privacy &amp; supported fields <ChevronRight size={16}/></button>

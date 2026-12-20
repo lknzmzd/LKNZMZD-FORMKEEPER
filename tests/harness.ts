@@ -1,3 +1,4 @@
+import {serveWebsite,siteOrigin} from './site-fixture'
 import {expect, type BrowserContext} from '@playwright/test'
 import {readFileSync as file} from 'node:fs'
 import path from 'node:path'
@@ -37,6 +38,7 @@ export async function harness(context:BrowserContext) {
   for(const p of [web,popup,bg])p.on('pageerror',e=>errors.push(e.message))
   await context.route('**/*',async r=>{
     const u=new URL(r.request().url())
+    if(u.origin===siteOrigin)return serveWebsite(r)
     if(u.origin==='https://studio.example'||u.origin==='https://studio.example:8443')return r.fulfill({contentType:'text/html',body:fixture})
     if(u.origin==='https://extension.example'){
       if(u.pathname==='/worker')return r.fulfill({contentType:'text/html',body:'<!doctype html><title>Worker test</title>'})
@@ -56,6 +58,9 @@ export async function harness(context:BrowserContext) {
     ;(window as any).fromWorker?.(m,{id:'formkeeper'},(v:unknown)=>{result=v})
     return result
   },msg))
+  const tabs:string[]=[]
+  await bg.exposeFunction('newTab',(target:{url:string})=>tabs.push(target.url))
+  await bg.exposeFunction('marker',()=>web.evaluate(()=>[{result:!!document.querySelector('meta[name="formkeeper-website"][content="1"]')&&!!document.querySelector('button#fk-connect')}]))
   await bg.exposeFunction('inject',()=>web.evaluate(()=>{(window as any).__formKeeper.start()}))
   async function restart(){
     await bg.goto(root+'worker')
@@ -66,10 +71,10 @@ export async function harness(context:BrowserContext) {
       Object.assign(w.chrome??(w.chrome={}),{
         runtime:{id:'formkeeper',getURL:(p:string)=>location.origin+'/'+p,onMessage:{addListener:(cb:any)=>{w.receive=cb}},onInstalled:events,onStartup:events},
         alarms:{onAlarm:events,create:async()=>{}},action:{setBadgeText:async()=>{}},
-        tabs:{get:async()=>({active:true,id:5,url:await w.getURLForTab()}),query:async()=>[{id:5,url:await w.getURLForTab()}],
+        tabs:{create:w.newTab,get:async()=>({active:true,id:5,url:await w.getURLForTab()}),query:async()=>[{id:5,url:await w.getURLForTab()}],
           sendMessage:async(_:number,m:any)=>w.toPage(m)},
         scripting:{getRegisteredContentScripts:async()=>registered,registerContentScripts:async(r:any[])=>{registered.push(...r)},
-          unregisterContentScripts:async()=>{registered=[]},executeScript:w.inject},
+          unregisterContentScripts:async()=>{registered=[]},executeScript:(spec:any)=>spec.func?w.marker():w.inject()},
         permissions:{onRemoved:events,contains:w.checkGrant,remove:w.removeGrant}
       })
     })
@@ -107,5 +112,5 @@ export async function harness(context:BrowserContext) {
     await ready()
     await expect(popup.getByRole('switch')).toHaveAttribute('aria-checked','true')
   }
-  return {bg,web,popup,writes,errors,enable,ready,restart,send,url,root}
+  return {bg,web,popup,tabs,writes,errors,enable,ready,restart,send,url,root}
 }

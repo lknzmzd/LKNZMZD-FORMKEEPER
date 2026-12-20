@@ -3,10 +3,11 @@ import {cpSync,readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fixture} from './harness'
+import {siteOrigin,serveWebsite} from './site-fixture'
 import type {Command} from '../src/model'
 
 // CI smoke test in full Chromium. Use an isolated copy with access granted
-// only to the fixture host, so the native permission dialog doesn't need UI automation.
+// only to the fixture hosts, so the native permission dialog doesn't need UI automation.
 test('native MV3 content registration, persistence and restore',async()=>{
   test.skip(process.env.NATIVE_MV3!=='1','Requires a full Chromium build with extension support')
   const temp=mkdtempSync(join(tmpdir(),'formkeeper-native-'))
@@ -14,7 +15,7 @@ test('native MV3 content registration, persistence and restore',async()=>{
   cpSync('dist',extension,{recursive:true})
   const manifest=join(extension,'manifest.json')
   const testManifest=JSON.parse(readFileSync(manifest,'utf8'))
-  testManifest.host_permissions=['https://studio.example/*']
+  testManifest.host_permissions=['https://studio.example/*',siteOrigin+'/*']
   writeFileSync(manifest,JSON.stringify(testManifest))
   const context=await chromium.launchPersistentContext(join(temp,'profile'),{
     channel:'chromium',headless:true,executablePath:process.env.CHROMIUM_PATH,
@@ -23,6 +24,7 @@ test('native MV3 content registration, persistence and restore',async()=>{
   })
   try{
     await context.route('https://studio.example/**',r=>r.fulfill({contentType:'text/html',body:fixture}))
+    await context.route(siteOrigin+'/**',serveWebsite)
     const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:10000})
     const id=new URL(worker.url()).hostname
     const site=context.pages()[0]
@@ -59,6 +61,35 @@ test('native MV3 content registration, persistence and restore',async()=>{
     const stale=await command({op:'restore',id:draftId,selection})
     expect(stale.error).toContain('draft changed')
     await expect(site.locator('#notes')).toHaveValue('')
+
+    // The website can open the extension's own dashboard but cannot read it.
+    await site.goto(siteOrigin)
+    await site.locator('#fk-connect').click()
+    await expect(site.getByRole('dialog')).toBeVisible()
+    const linked=await command({op:'link',origin:siteOrigin})
+    expect(linked.error).toBeUndefined()
+    expect(linked.state.companion).toBe(siteOrigin)
+    expect(linked.state.sites).toEqual(['https://studio.example'])
+    await expect(site.locator('#fk-connect')).toContainText('Open dashboard')
+    await site.reload()
+    await expect(site.locator('#fk-connect')).toContainText('Open dashboard')
+    await site.locator('#fk-connect').evaluate(el=>(el as HTMLButtonElement).click())
+    expect(context.pages()).toHaveLength(2)
+    const opened=context.waitForEvent('page',{timeout:8000})
+    await site.locator('#fk-connect').click()
+    const manager=await opened
+    await expect(manager).toHaveURL('chrome-extension://'+id+'/popup.html#dashboard')
+    await expect(manager.getByRole('heading',{name:'Private dashboard'})).toBeVisible()
+    await manager.locator('.row').click()
+    await expect(manager.locator('pre')).toHaveText('Leave this blank')
+    expect(await site.content()).not.toContain('Leave this blank')
+    await manager.getByRole('button',{name:'Close panel'}).click()
+    await manager.getByRole('button',{name:'Settings'}).click()
+    await manager.getByRole('button',{name:'Disconnect',exact:true}).click()
+    await expect(site.locator('#fk-connect')).toContainText('Connect FormKeeper')
+    await site.bringToFront()
+    await site.locator('#fk-connect').click()
+    await expect(site.getByRole('dialog')).toBeVisible()
   }finally{
     await context.close()
     rmSync(temp,{force:true,recursive:true})

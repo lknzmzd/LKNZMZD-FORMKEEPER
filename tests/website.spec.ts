@@ -1,0 +1,125 @@
+import {test,expect} from '@playwright/test'
+import {readFileSync} from 'node:fs'
+import {unzipSync} from 'fflate'
+import {harness} from './harness'
+import {serveWebsite,siteOrigin} from './site-fixture'
+
+test('unlinked website serves the Chrome package, setup and demo under its published CSP',async({page})=>{
+  const errors:string[]=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+  await page.route('**/*',r=>{
+    if(new URL(r.request().url()).origin===siteOrigin)return serveWebsite(r)
+    errors.push(r.request().url())
+    return r.abort()
+  })
+  await page.goto(siteOrigin)
+  await expect(page).toHaveTitle(/Recover unfinished forms/)
+  await page.getByRole('button',{name:'Refresh sample form'}).click()
+  await expect(page.locator('#save-title')).toHaveText('Draft available')
+  await page.locator('#try-restore').click()
+  await expect(page.locator('#save-title')).toHaveText('Draft restored')
+  await page.locator('#fk-connect').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.locator('#site-host')).toHaveText('formkeeper.example')
+  await expect(page).toHaveURL(siteOrigin+'/#connect-formkeeper')
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(siteOrigin+'/')
+  const download=page.waitForEvent('download')
+  await page.getByRole('link',{name:'Get extension'}).click()
+  const file=await download
+  expect(file.suggestedFilename()).toBe('LKNZMZD-FormKeeper-Chrome.zip')
+  expect(readFileSync(await file.path()).equals(readFileSync('release/'+file.suggestedFilename()))).toBe(true)
+  await page.getByRole('link',{name:'Try demo'}).click()
+  await page.getByRole('button',{name:'Restore draft',exact:true}).click()
+  await expect(page.locator('#sample-form textarea')).toHaveValue(/visual identity/)
+  await page.getByRole('link',{name:'Back to FormKeeper'}).click()
+  await expect(page.locator('#fk-connect')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('phone layout, menu, guide, privacy and missing page',async({page})=>{
+  await page.route('**/*',serveWebsite)
+  await page.goto(siteOrigin)
+  for(const width of [320,390,430,768,901,1440]){
+    await page.setViewportSize({width,height:800})
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await page.setViewportSize({width:360,height:800})
+  await page.getByRole('button',{name:'Toggle navigation'}).click()
+  await page.getByRole('link',{name:'User guide',exact:true}).click()
+  await expect(page.locator('h1')).toContainText('Get started')
+  await page.getByRole('link',{name:'connection guide',exact:true}).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.locator('#close').click()
+  await page.locator('footer').getByRole('link',{name:'Privacy'}).click()
+  await expect(page.locator('h1')).toContainText('Chrome')
+  expect((await page.goto(siteOrigin+'/missing/'))?.status()).toBe(404)
+  await page.getByRole('link',{name:'Return to FormKeeper'}).click()
+  await expect(page).toHaveURL(siteOrigin+'/')
+})
+
+test('one approved origin opens the private dashboard, never captures or exposes text, and can disconnect',async({context})=>{
+  const {web,popup,tabs,send,errors,writes}=await harness(context)
+  await web.goto(siteOrigin)
+  await web.locator('#fk-connect').click()
+  await popup.reload()
+  await popup.getByRole('button',{name:'Link website',exact:true}).click()
+  await expect(popup.getByText('Website linked',{exact:true})).toBeVisible()
+  await expect(web.getByRole('dialog')).not.toBeVisible()
+  await expect(web.locator('#fk-connect')).toContainText('Open dashboard')
+  expect(await send({op:'read',id:'bad'},web.url())).toEqual({disabled:true})
+  expect(await send({op:'dashboard'},siteOrigin+'/',1)).toEqual({disabled:true})
+  expect(await send({op:'dashboard'},siteOrigin+':8443/')).toEqual({disabled:true})
+  expect(await send({op:'dashboard'},siteOrigin+'/guide/')).toEqual({disabled:true})
+  await web.evaluate(()=>{
+    document.querySelector<HTMLButtonElement>('#fk-connect')!.click()
+    document.body.removeAttribute('data-formkeeper-ignore')
+    document.body.insertAdjacentHTML('beforeend','<textarea name="notes"></textarea>')
+  })
+  await web.locator('textarea').fill('Website content stays on the page')
+  await web.locator('textarea').blur()
+  await web.reload()
+  await expect(web.locator('#fk-connect')).toContainText('Open dashboard')
+  expect(tabs).toEqual([])
+  expect(writes).toEqual([])
+  await web.locator('#fk-connect').click()
+  await expect(web.locator('#status')).toContainText('Dashboard opened')
+  expect(tabs).toEqual(['https://extension.example/popup.html#dashboard'])
+  await popup.getByRole('button',{name:'Settings'}).click()
+  await popup.getByRole('button',{name:'Disconnect',exact:true}).click()
+  await expect(web.locator('#fk-connect')).toContainText('Connect FormKeeper')
+  await web.locator('#fk-connect').click()
+  await expect(web.getByRole('dialog')).toBeVisible()
+  expect(tabs).toHaveLength(1)
+  expect(errors).toEqual([])
+})
+
+test('a missing website marker and a denied grant cannot create a link',async({context})=>{
+  const {web,popup,send,root,tabs}=await harness(context)
+  await web.goto(siteOrigin+'/#connect-formkeeper')
+  await popup.reload()
+  await popup.evaluate(()=>{(window as any).chrome.permissions.request=async()=>false})
+  const link=popup.getByRole('button',{name:'Link website',exact:true})
+  await link.click()
+  await expect(popup.getByRole('status')).toContainText('declined')
+  await popup.reload()
+  await web.locator('meta[name=formkeeper-website]').evaluate(el=>el.remove())
+  await link.click()
+  await expect(popup.getByRole('status')).toContainText('homepage')
+  expect(await send({op:'dashboard'},web.url())).toEqual({disabled:true})
+  const status=await send({command:{op:'status'},tabId:5},root+'popup.html') as {state:{companion?:string}}
+  expect(status.state.companion).toBeUndefined()
+  expect(tabs).toHaveLength(0)
+})
+
+test('Cloudflare archive deploys only site assets, with a matching downloadable extension',()=>{
+  const files=unzipSync(readFileSync('release/LKNZMZD-FormKeeper-Cloudflare.zip'))
+  expect(Object.keys(files).sort()).toEqual(['404.html','NOTICE.txt','_headers','demo/demo.css','demo/demo.js','demo/index.html',
+    'downloads/LKNZMZD-FormKeeper-Chrome.zip','downloads/SHA256SUMS.txt','guide/index.html','index.html','inter.woff2',
+    'mark.svg','privacy/index.html','site.css','site.js'].sort())
+  expect(readFileSync('release/LKNZMZD-FormKeeper-Chrome.zip').equals(files['downloads/LKNZMZD-FormKeeper-Chrome.zip'])).toBe(true)
+  const manifest=JSON.parse(readFileSync('dist/manifest.json','utf8'))
+  expect(manifest.externally_connectable).toBeUndefined()
+  expect(manifest.host_permissions).toBeUndefined()
+})

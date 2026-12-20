@@ -1,3 +1,4 @@
+import {website} from './website.mjs'
 import {build} from 'esbuild'
 import {readFileSync as read, writeFileSync as write, readdirSync as ls, mkdirSync} from 'node:fs'
 import {zipSync,unzipSync} from 'fflate'
@@ -45,7 +46,15 @@ for(const file of demo.outputFiles){
 }
 write('release/'+demoName,html+'\n<!--\n'+licenses.replaceAll('--','- -')+'\n-->')
 
-const sums=[packageName,demoName].map(name=>
+await website(packageName)
+const siteName='LKNZMZD-FormKeeper-Cloudflare.zip'
+const siteFiles=files('site-dist')
+const siteZip=zipSync(Object.fromEntries(Object.keys(siteFiles).sort().map(k=>[k,siteFiles[k]])),{level:9,mtime:new Date(2000,0,1)})
+const siteEntries=unzipSync(siteZip)
+for(const [name,bytes] of Object.entries(siteFiles))assert(bytes.equals(siteEntries[name]),'Website archive mismatch for '+name)
+assert(Buffer.from(siteEntries['downloads/'+packageName]).equals(zip))
+write('release/'+siteName,siteZip)
+const sums=[packageName,demoName,siteName].map(name=>
   createHash('sha256').update(read('release/'+name)).digest('hex')+'  '+name)
 write('release/SHA256SUMS.txt',sums.join('\n')+'\n')
 console.log('Verified FormKeeper '+manifest.version+' package and wrote checksums.')

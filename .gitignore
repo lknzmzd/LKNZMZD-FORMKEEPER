@@ -10,3 +10,5 @@ test-second/
 .env.*
 *.pem
 *.key
+site-dist/
+.wrangler/

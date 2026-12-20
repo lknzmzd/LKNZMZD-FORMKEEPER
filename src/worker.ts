@@ -1,3 +1,4 @@
+import {landing,linking,hasConnector} from './companion'
 import {matchPattern,supported} from './model'
 import type {Command, Patch, Result,Settings} from './model'
 import {changedMessage,preview} from './selection'
@@ -6,6 +7,13 @@ import * as db from './vault'
 
 const grant=(origin:string)=>chrome.permissions.contains({origins:[matchPattern(origin)]})
 const prefix='formkeeper-'
+const origins=(cfg:Settings)=>cfg.companion?[...cfg.sites,cfg.companion]:cfg.sites
+async function release(origin:string,cfg:Settings){
+  const pattern=matchPattern(origin)
+  if(!origins(cfg).some(site=>matchPattern(site)===pattern)){
+    await chrome.permissions.remove({origins:[pattern]}).catch(()=>false)
+  }
+}
 async function register(sites:string[]){
   const matches=[...new Set(sites.map(matchPattern))]
   const scripts=(await chrome.scripting.getRegisteredContentScripts()).filter(s=>s.id.startsWith(prefix))
@@ -31,8 +39,13 @@ async function reconcile(){
     if(await grant(site))keep.push(site)
     else await pause(site)
   }
-  if(keep.length!==cfg.sites.length)await db.configure({...cfg,sites:keep})
-  await register(keep)
+  const next={...cfg,sites:keep}
+  if(next.companion&&!await grant(next.companion)){
+    await pause(next.companion)
+    delete next.companion
+  }
+  if(keep.length!==cfg.sites.length||next.companion!==cfg.companion)await db.configure(next)
+  await register(origins(next))
 }
 async function ensure(tabId:number){
   await chrome.scripting.executeScript({target:{tabId},files:['content.js']})
@@ -46,16 +59,45 @@ async function ui(req:Command,tabId?:number):Promise<Result>{
   const cfg=await db.settings()
   const output:Partial<Result>={}
   switch(req.op){
+    case 'link': {
+      if(!tabId||!tab?.active||!url||!origin||req.origin!==origin||restricted||!linking(url)||
+         !await grant(origin))throw Error('Return to the connection guide and approve site access.')
+      if(cfg.companion&&cfg.companion!==origin)throw Error('Disconnect the previous website in Settings first.')
+      if(cfg.sites.includes(origin))throw Error('Turn off autosave for this website before linking.')
+      try{
+        const [marker]=await chrome.scripting.executeScript({target:{tabId},func:hasConnector})
+        if(!marker?.result||(await chrome.tabs.get(tabId)).url!==url)throw Error('Missing connector')
+        await register(origins({...cfg,companion:origin}))
+        await ensure(tabId)
+        await db.configure({...cfg,companion:origin})
+        cfg.companion=origin
+      }catch{
+        await register(origins(cfg))
+        await release(origin,cfg)
+        throw Error('Open the FormKeeper homepage and click Connect FormKeeper again.')
+      }
+      break
+    }
+    case 'unlink': {
+      if(!cfg.companion||cfg.companion!==req.origin)throw Error('This website is no longer linked.')
+      delete cfg.companion
+      await db.configure(cfg)
+      await pause(req.origin)
+      await register(origins(cfg))
+      await release(req.origin,cfg)
+      break
+    }
     case 'enable': {
+      if(cfg.companion&&cfg.companion===origin)throw Error('This website is linked for dashboard access only.')
       if(!origin||req.origin!==origin||restricted||!tabId||!await grant(origin))throw Error('Choose an eligible site and allow access first.')
       const sites=[...new Set([...cfg.sites,origin])]
-      await register(sites)
+      await register(origins({...cfg,sites}))
       try{
         await ensure(tabId)
         cfg.sites=sites
         await db.configure(cfg)
       }catch{
-        await register((await db.settings()).sites)
+        await register(origins(await db.settings()))
         throw Error('This page cannot be protected. Try a regular web form.')
       }
       break
@@ -65,9 +107,8 @@ async function ui(req:Command,tabId?:number):Promise<Result>{
       cfg.sites=cfg.sites.filter(x=>x!==req.origin)
       await db.configure(cfg)
       await pause(req.origin)
-      await register(cfg.sites)
-      const pattern=matchPattern(req.origin)
-      if(!cfg.sites.some(x=>matchPattern(x)===pattern))await chrome.permissions.remove({origins:[pattern]}).catch(()=>false)
+      await register(origins(cfg))
+      await release(req.origin,cfg)
       break
     }
     case 'period':
@@ -97,12 +138,18 @@ async function ui(req:Command,tabId?:number):Promise<Result>{
       break
     }
   }
+  if(cfg.companion&&!await grant(cfg.companion)){
+    await pause(cfg.companion)
+    delete cfg.companion
+    await db.configure(cfg)
+    await register(origins(cfg))
+  }
   if(origin&&cfg.sites.includes(origin)&&!await grant(origin)){
     cfg.sites=cfg.sites.filter(s=>s!==origin)
     await db.configure(cfg)
-    await register(cfg.sites)
+    await register(origins(cfg))
   }
-  if(req.op==='status'&&tabId&&origin&&!restricted&&cfg.sites.includes(origin)){
+  if(req.op==='status'&&tabId&&origin&&!restricted&&origins(cfg).includes(origin)){
     // This tab may predate the user enabling this site in another window.
     await ensure(tabId).catch(()=>{})
   }
@@ -110,14 +157,23 @@ async function ui(req:Command,tabId?:number):Promise<Result>{
   // Expiry can land between reading fields and enumerating metadata.
   if((req.op==='read'||req.op==='removeFields') &&
       output.preview?.length!==(drafts.find(d=>d.id===req.id)?.count??0))throw Error(changedMessage)
-  return {state:{origin,current,restricted,...cfg,drafts},...output}
+  return {state:{origin,current,restricted,linking:!!url&&linking(url),...cfg,drafts},...output}
 }
 
-async function fromPage(p:Patch|{op:'hello'},sender:chrome.runtime.MessageSender){
+async function fromPage(p:Patch|{op:'hello'|'dashboard'},sender:chrome.runtime.MessageSender){
   const tabId=sender.tab?.id
   if(!tabId||sender.frameId!==0||sender.tab?.incognito||!sender.url||!supported(sender.url))return {disabled:true}
   const origin=new URL(sender.url).origin
   const cfg:Settings=await db.settings()
+  if(cfg.companion===origin){
+    if(!landing(sender.url)||!await grant(origin))return {disabled:true}
+    if(p.op==='hello')return {companion:true}
+    if(p.op!=='dashboard')return {disabled:true}
+    const tab=await chrome.tabs.get(tabId)
+    if(!tab.active||tab.incognito||!tab.url||!landing(tab.url)||new URL(tab.url).origin!==origin)return {opened:false}
+    await chrome.tabs.create({url:chrome.runtime.getURL('popup.html#dashboard'),windowId:tab.windowId})
+    return {opened:true}
+  }
   if(!cfg.sites.includes(origin)||!await grant(origin))return {disabled:true}
   if(p.op==='hello')return {allowed:true}
   // Content scripts may write patches for their origin. No read API is exposed.
@@ -136,7 +192,7 @@ function serial<T>(fn:()=>Promise<T>) {
 }
 chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
   if(sender.id!==chrome.runtime.id||!msg||typeof msg!=='object')return
-  const popup=sender.url===chrome.runtime.getURL('popup.html')
+  const popup=sender.url===chrome.runtime.getURL('popup.html')||sender.url===chrome.runtime.getURL('popup.html#dashboard')
   serial(async()=>popup?ui(msg.command,msg.tabId):fromPage(msg,sender)).then(respond,err=>{
     if(!popup&&sender.tab?.id){
       const tabId=sender.tab.id

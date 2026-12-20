@@ -3,14 +3,14 @@ export type Key = {form:string, field:string, kind:Kind}
 export type Change = Key & {value:string|null}
 export type Field = Key & {value:string, updated:number}
 export type Period = 1 | 7 | 30
-export type Settings = {sites:string[], days:Period}
+export type Settings = {sites:string[], days:Period, companion?:string}
 export type Info = {id:string, origin:string, count:number, updated:number, revision:string}
 export type Preview = {value:string, kind:Kind, expires:number}
 export type Selection = {revision:string, indexes:number[]}
-export type State = Settings & {drafts:Info[], current?:string, origin?:string, restricted:boolean}
+export type State = Settings & {drafts:Info[], current?:string, origin?:string, restricted:boolean, linking?:boolean}
 export type Command =
   | {op:'status' | 'clear'}
-  | {op:'enable' | 'disable', origin:string}
+  | {op:'enable' | 'disable' | 'link' | 'unlink', origin:string}
   | {op:'period', days:Period}
   | {op:'read', id:string}
   | {op:'delete', id:string, revision:string}

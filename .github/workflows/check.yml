@@ -18,6 +18,10 @@ jobs:
         env:
           NATIVE_MV3: '1'
       - run: cd release && sha256sum --check SHA256SUMS.txt
+      - name: Validate Cloudflare static assets without publishing
+        run: npx --yes wrangler@4 deploy --dry-run
+        env:
+          WRANGLER_SEND_METRICS: 'false'
       - uses: actions/upload-artifact@v4
         with:
           name: formkeeper-build
@@ -25,4 +29,5 @@ jobs:
           path: |
             release/LKNZMZD-FormKeeper-Chrome.zip
             release/LKNZMZD-FormKeeper-Demo.html
+            release/LKNZMZD-FormKeeper-Cloudflare.zip
             release/SHA256SUMS.txt

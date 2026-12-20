@@ -9,6 +9,14 @@ The extension starts with no sites enabled. Clicking **Enable for this site** re
 - **alarms** runs periodic cleanup.
 - **Optional host permissions** let you enable a particular site without granting access to every website at installation.
 
+## Optional companion website
+
+Linking a website is a separate choice from enabling autosave. The extension stores one linked origin in local preferences. Use the homepage connection guide and confirm the exact address in the extension. Chrome requests optional host access for the scheme and hostname. The extension checks the exact origin, including its port. The linked site is excluded from draft capture. You can disconnect from Settings without deleting drafts.
+
+The linked homepage can open the FormKeeper dashboard in its own extension tab when you click the designated button. The button receives link and launch status events. The website has no draft access, no draft-management API and no way to choose the destination of the extension tab. The dashboard reads from the same local database as the toolbar popup. Real form restoration still requires the original page.
+
+The static website delivers help, a ZIP download and a demo. It uses no analytics script or application account. The host processes normal HTTP requests, which can include IP addresses and requested paths. The demo keeps sample drafts in memory. Use fictional information. The website does not transmit form contents to Cloudflare.
+
 ## Data on this device
 
 The service worker stores draft contents and field-matching keys in extension-owned IndexedDB. AES-GCM uses a random IV for each write and a non-exportable key held in the same profile. This is not a user passphrase lock. Someone able to use that browser profile can read drafts from the popup.
