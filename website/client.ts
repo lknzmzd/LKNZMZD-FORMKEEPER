@@ -35,6 +35,9 @@ if(connect){
   // The isolated extension listener cancels a real click before the page
   // sees it. These events update the interface only and carry no drafts.
   connect.addEventListener('click',event=>{
+    // Ignore scripted clicks in both the page and the extension. Otherwise a
+    // script could bring up setup over a working, linked dashboard button.
+    if(!event.isTrusted)return
     if(!event.defaultPrevented){instructions();return}
     connect.disabled=true
     label.textContent='Opening…'

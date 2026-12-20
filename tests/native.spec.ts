@@ -74,10 +74,12 @@ test('native MV3 content registration, persistence and restore',async()=>{
     await site.reload()
     await expect(site.locator('#fk-connect')).toContainText('Open dashboard')
     await site.locator('#fk-connect').evaluate(el=>(el as HTMLButtonElement).click())
+    await expect(site.getByRole('dialog')).not.toBeVisible()
     expect(context.pages()).toHaveLength(2)
-    const opened=context.waitForEvent('page',{timeout:8000})
     await site.locator('#fk-connect').click()
-    const manager=await opened
+    await expect(site.locator('#status')).toContainText('Dashboard opened')
+    await expect.poll(()=>context.pages().length).toBe(3)
+    const manager=context.pages().find(p=>p!==site&&p!==ui)!
     await expect(manager).toHaveURL('chrome-extension://'+id+'/popup.html#dashboard')
     await expect(manager.getByRole('heading',{name:'Private dashboard'})).toBeVisible()
     await manager.locator('.row').click()

@@ -77,6 +77,7 @@ test('one approved origin opens the private dashboard, never captures or exposes
     document.body.removeAttribute('data-formkeeper-ignore')
     document.body.insertAdjacentHTML('beforeend','<textarea name="notes"></textarea>')
   })
+  await expect(web.getByRole('dialog')).not.toBeVisible()
   await web.locator('textarea').fill('Website content stays on the page')
   await web.locator('textarea').blur()
   await web.reload()
