@@ -15,7 +15,7 @@ const riskyCjk = /登录|登入|登陆|登錄|注册|註冊|付款|支付|结账
 const positive = /(?<!\p{L})(title|subject|summary|description|body|message|notes?|comments?|commentary|details?|feedback|review|story|bio|content|text|post|article|thoughts?|reason|suggestion|proposal|idea|project|brief|report|caption|issue|request|question|response|topic|category|priority|department|format|type|draft|editor|nachricht|betreff|beschreibung|kommentar|notiz|titel|mesaj|basliq|qeyd|movzu|metn|serh|tesvir|aciqlama|aciklama|konu|yorum|тема|описание|сообщение|комментарий|texte|objet|sujet|titre|mensaje|descripcion)(?!\p{L})/u
 export function blockedContext(s:string){
   const normalized=words(s)
-  return riskyCjk.test(normalized) || riskyContext.test(normalized) || /checkout|payment|password|signin|creditcard|billing|banking/.test(normalized.replaceAll(' ',''))
+  return riskyCjk.test(s.normalize('NFKC')) || riskyContext.test(normalized) || /checkout|payment|password|signin|creditcard|billing|banking/.test(normalized.replaceAll(' ',''))
 }
 export function blockedPage(url:string){
   try {
@@ -27,7 +27,7 @@ export function blockedPage(url:string){
 export function eligibleLabel(s:string, hints=""){
   if(!s || s.length+hints.length>2500)return false
   const w=words(s+' '+hints)
-  return !sensitiveCjk.test(s+' '+hints) && !blockedContext(w) && !sensitive.test(w) && !compact.test(w.replaceAll(' ','')) && positive.test(words(s))
+  return !sensitiveCjk.test((s+' '+hints).normalize('NFKC')) && !blockedContext(s+' '+hints) && !sensitive.test(w) && !compact.test(w.replaceAll(' ','')) && positive.test(words(s))
 }
 // Values are also checked in the worker. A field that becomes unsafe is removed.
 export function safeValue(raw:unknown):raw is string {
