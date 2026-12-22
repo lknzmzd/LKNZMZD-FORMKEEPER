@@ -122,7 +122,7 @@ export function listen(send:(patch:Patch)=>void) {
     for(const [el,{url,change}] of pending){
       let current=change
       // Fail closed on a reclassified field, even when the site changed it mid-edit.
-      if(!permitted(el)||unique(change)!==el)current={...change,value:null}
+      if(blockedPage(url)||blockedPage(location.href)||!permitted(el)||unique(change)!==el)current={...change,value:null}
       const list=batches.get(url) || []
       list.push(current); batches.set(url,list)
     }
@@ -142,6 +142,12 @@ export function listen(send:(patch:Patch)=>void) {
       change={...prior.key,value:null}
     }
     const {form,field,kind}=change
+    const prior=tracked.get(el)
+    // A reused DOM control must not leave a draft under its previous identity.
+    if(prior && prior.url===location.href && (prior.key.form!==form || prior.key.field!==field)){
+      pending.delete(el)
+      send({op:'edit',url:prior.url,changes:[{...prior.key,value:null}]})
+    }
     if(change.value===null)tracked.delete(el)
     else tracked.set(el,{url:location.href,key:{form,field,kind}})
     if(pending.get(el)?.url && pending.get(el)?.url!==location.href)flush()
