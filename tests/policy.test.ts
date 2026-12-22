@@ -44,3 +44,10 @@ describe('multilingual policy',()=>{
   it.each(['вход','оплата','регистрация','ödəniş','şifrə','doğrulama','anmelden','überweisung'])('excludes page %s',s=>expect(blockedPage('https://work.example/'+encodeURIComponent(s))).toBe(true))
   it.each(['Код 1234','Təsdiq kodu 1234','Şifre 1234','Kennwort ABC','Sicherheitscode 123','Doğrulama kodu 1234'])('excludes a labeled code %#',s=>expect(safeValue(s)).toBe(false))
 })
+
+ describe('East Asian privacy and malformed URLs',()=>{
+  it.each(['message 密码','notes 電話號碼','description 認証コード','message 비밀번호'])('blocks sensitive labels %s',s=>expect(eligibleLabel(s)).toBe(false))
+  it.each(['登录','付款','ログイン','결제'])('blocks sensitive routes %s',s=>expect(blockedPage('https://work.example/'+encodeURIComponent(s))).toBe(true))
+  it.each(['密码 abc','認証コード abc','비밀번호 abc'])('blocks sensitive values %s',s=>expect(safeValue(s)).toBe(false))
+  it.each(['not a url','https://user:pass@work.example/','https://work.example/%ZZ'])('fails closed for %s',s=>expect(blockedPage(s)).toBe(true))
+})
