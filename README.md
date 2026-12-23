@@ -48,7 +48,7 @@ The standalone demo uses fictional drafts in memory. Open the HTML directly, res
 - Deletion leaves live form values and autosave settings alone. Further edits may save new drafts. Turn off autosave for the site first if you want to stop future captures.
 - Use the **Autosave** switch to stop saving on the current site. Existing drafts remain available until they expire or you delete them.
 - Open **Settings** to choose 1, 7 or 30 days, remove a site, or delete all drafts. The default is 7 days after each field's last edit. An exclamation mark on the toolbar icon indicates a storage error.
-- Regular, uncanceled form submissions and resets remove that form's entries. Sites that intercept submission, use custom buttons, or do not dispatch a form event may leave a draft. Delete it manually if needed.
+- Form submissions retain drafts because the extension cannot verify server acceptance. An uncanceled form reset removes that form's entries. After a successful submission, delete the draft manually or allow it to expire.
 
 ## Scope and limitations
 
