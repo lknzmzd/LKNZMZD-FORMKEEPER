@@ -159,12 +159,12 @@ export function listen(send:(patch:Patch)=>void) {
       maxTimer??=window.setTimeout(flush,1500)
     }
   }
-  function submitted(e:Event) {
+  function reset(e:Event) {
     if(document.body?.hasAttribute('data-formkeeper-demo'))return
     if(!e.isTrusted||!(e.target instanceof HTMLFormElement))return
     const form=formId(e.target)
     const url=location.href
-    // A site may cancel submission during bubbling for validation.
+    // Respect canceled resets; submissions are not proof of success.
     queueMicrotask(()=>{
       if(e.defaultPrevented||life.signal.aborted)return
       for(const [el,p] of pending)if(p.url===url&&p.change.form===form)pending.delete(el)
@@ -173,8 +173,8 @@ export function listen(send:(patch:Patch)=>void) {
   }
   document.addEventListener('input',edit,opts)
   document.addEventListener('change',edit,opts)
-  window.addEventListener('submit',submitted,{signal:life.signal})
-  window.addEventListener('reset',submitted,{signal:life.signal})
+  window.addEventListener('submit',e=>{if(e.isTrusted)flush()},{signal:life.signal})
+  window.addEventListener('reset',reset,{signal:life.signal})
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()},opts)
   window.addEventListener('pagehide',flush,opts)
   return ()=>{life.abort();clearTimeout(timer);clearTimeout(maxTimer);pending.clear()}
