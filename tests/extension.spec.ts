@@ -134,7 +134,7 @@ test('visibility flush, ambiguous controls, and a field changing to password',as
   await popup.reload()
   await expect(popup.getByText('1 field saved')).toBeVisible()
 })
-test('a canceled submit retains text, a normal submit forgets it',async({context})=>{
+test('both canceled and normal submissions retain drafts until explicit deletion',async({context})=>{
   const {web,popup,enable,writes}=await harness(context)
   await enable()
   await web.evaluate(()=>{
@@ -153,7 +153,7 @@ test('a canceled submit retains text, a normal submit forgets it',async({context
   await expect(popup.getByText('1 field saved')).toBeVisible()
   expect(writes.some(w=>w.op==='forget')).toBe(false)
   await web.locator('#submitForm').click()
-  await expect.poll(()=>writes.some(w=>w.op==='forget')).toBe(true)
   await popup.reload()
-  await expect(popup.getByText('No drafts yet')).toBeVisible()
+  await expect(popup.getByText('1 field saved')).toBeVisible()
+  expect(writes.some(w=>w.op==='forget')).toBe(false)
 })
