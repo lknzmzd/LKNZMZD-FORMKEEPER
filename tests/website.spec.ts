@@ -118,7 +118,9 @@ test('Cloudflare archive deploys only site assets, with a matching downloadable 
   const files=unzipSync(readFileSync('release/LKNZMZD-FormKeeper-Cloudflare.zip'))
   expect(Object.keys(files).sort()).toEqual(['404.html','NOTICE.txt','_headers','demo/demo.css','demo/demo.js','demo/index.html',
     'downloads/LKNZMZD-FormKeeper-Chrome.zip','downloads/SHA256SUMS.txt','guide/index.html','index.html','inter.woff2',
-    'mark.svg','privacy/index.html','site.css','site.js'].sort())
+    'mark.svg','privacy/index.html','robots.txt','site.css','site.js','sitemap.xml'].sort())
+  expect(Buffer.from(files['robots.txt']).toString('utf8')).toContain('Sitemap: https://formkeeper.lknzmzd.com/sitemap.xml')
+  expect(Buffer.from(files['sitemap.xml']).toString('utf8')).toContain('<loc>https://formkeeper.lknzmzd.com/</loc>')
   expect(readFileSync('release/LKNZMZD-FormKeeper-Chrome.zip').equals(files['downloads/LKNZMZD-FormKeeper-Chrome.zip'])).toBe(true)
   const manifest=JSON.parse(readFileSync('dist/manifest.json','utf8'))
   expect(manifest.externally_connectable).toBeUndefined()
